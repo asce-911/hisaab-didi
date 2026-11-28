@@ -1,0 +1,29 @@
+name: Verify app startup
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: docker compose up -d --build
+      - name: Serve the app and its script on port 3000
+        run: |
+          curl --fail --retry 10 --retry-connrefused --silent --show-error http://localhost:3000/ -o /tmp/hisaab.html
+          grep -F '<title>Hisaab Didi</title>' /tmp/hisaab.html
+          script=$(grep -oE '/assets/index-[^"]+\.js' /tmp/hisaab.html)
+          curl --fail --silent --show-error "http://localhost:3000$script" -o /tmp/hisaab.js
+          grep -qF 'Hisaab Didi' /tmp/hisaab.js
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down
