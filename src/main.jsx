@@ -119,6 +119,11 @@ function Book({ mode, lang, t, onLang, switchBook }) {
   const [setupOff, setSetupOff] = useState('2')
   const audio = useRef(null)
   const busy = useRef(false)
+  const [saving, setSaving] = useState(false)
+  function markSaving(active) {
+    busy.current = active
+    setSaving(active)
+  }
   const currentRole = useRef(role)
   const ledger = useRef(null)
   const voiceCard = useRef(null)
@@ -194,9 +199,9 @@ function Book({ mode, lang, t, onLang, switchBook }) {
     }
     const result = handle(state, role, context, input)
     if (result.state !== state) {
-      busy.current = true
+      markSaving(true)
       const saved = await saveBook(mode, snapshot.raw, result.state)
-      busy.current = false
+      markSaving(false)
       if (saved.error === 'stale') return reload('stale')
       if (saved.error) { setError(saved.error); narrate(message(saved.error)); return }
       setSnapshot(saved)
@@ -241,9 +246,9 @@ function Book({ mode, lang, t, onLang, switchBook }) {
     stop()
     audio.current?.pause()
     const data = JSON.parse(JSON.stringify(state, (key, value) => key === 'audioBlob' ? null : value))
-    busy.current = true
+    markSaving(true)
     const saved = await saveBook(mode, snapshot.raw, data)
-    busy.current = false
+    markSaving(false)
     if (saved.error) return reload(saved.error)
     setSnapshot(saved); setError(null)
     setDialog(nextPrompt(data, role)); narrate(message('deleted'))
@@ -267,7 +272,7 @@ function Book({ mode, lang, t, onLang, switchBook }) {
   ]
   const resolve = (id) => { action('resolve', 'resolve', { id }); focus(voiceCard) }
   const validPay = /^\d{1,9}$/.test(setupPay) && +setupPay > 0
-  return <main className="wrap">
+  return <main className="wrap" aria-busy={saving}>
     <div className="page-title"><div>
       <div className="book-kind">{demo ? <FlaskConical size={15}/> : <BookOpen size={15}/>} {t(demo ? 'sample' : 'live')}</div>
       <h1>{configured ? t('headline', { name: named(state.terms.name) }) : t('newHeadline')}</h1></div>
@@ -357,8 +362,8 @@ function Book({ mode, lang, t, onLang, switchBook }) {
           {['noisyDemo','weakDemo'].includes(key) ? t(key) : phrase}</Button>})}</div>
         <Button className="reset" icon={RotateCcw} onClick={async () => {
           if (!window.confirm(t('resetConfirm')) || busy.current) return
-          stop(); busy.current = true
-          const saved = await saveBook(mode, snapshot.raw, seed()); busy.current = false
+          stop(); markSaving(true)
+          const saved = await saveBook(mode, snapshot.raw, seed()); markSaving(false)
           if (saved.error) return reload(saved.error)
           setRole('didi'); currentRole.current = 'didi'; setSnapshot(saved); setDialog(nextPrompt(saved.data,'didi')); setHeard(null)
           setFailures(0); setDenied(false); setError(null); setPaid(false); setHighlight(false); setOpen(false)

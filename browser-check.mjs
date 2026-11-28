@@ -11,7 +11,11 @@ const sampleKey = 'hisaab-didi-demo-v2'
 const liveKey = 'hisaab-didi-v1'
 const errors = []
 const btn = (page, name) => page.getByRole('button', {name, exact:true})
-const click = async (page, name) => btn(page, name).click()
+const click = async (scope, name) => {
+  const target = btn(scope, name)
+  await target.click()
+  await target.page().waitForFunction(() => !document.querySelector('main[aria-busy="true"]'))
+}
 const saved = (page, key = sampleKey) => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), key)
 const reply = (p) => p.locator('.answer p')
 async function contains(p, text) { await reply(p).filter({hasText:text}).waitFor() }
@@ -74,6 +78,7 @@ try {
   await demoStep('ठीक है')
   await contains(p,'माइक पर')
   await demoStep('हाँ')
+  await p.locator('.status.pending').waitFor()
   assert.equal((await saved(p)).entries[0].status, 'pending')
   await click(p,'मेरा खाता खोलें')
   await p.getByRole('heading',{name:'अपना खाता शुरू करें'}).waitFor()
@@ -98,6 +103,7 @@ try {
   assert.equal((await saved(p,liveKey)).terms.name,'रीना')
   await click(p,'डेमो आज़माएँ'); await click(p,'डेमो चलाएँ')
   p.once('dialog', (d)=>d.accept()); await click(p,'नमूना फिर शुरू करें')
+  await p.locator('.status.pending').waitFor({state:'hidden'})
   assert.equal((await saved(p)).entries.length,3)
   assert.equal((await saved(p,liveKey)).entries.length,2)
 
@@ -159,6 +165,7 @@ try {
   await r.waitForFunction(()=>window.played===true)
   await r.locator('footer summary').first().click()
   r.once('dialog',(d)=>d.accept());await click(r,'सहेजी आवाज़ें मिटाएँ')
+  await r.waitForFunction((key)=>JSON.parse(localStorage.getItem(key)).entries[0].audioBlob === null,sampleKey)
   assert.equal((await saved(r)).entries[0].audioBlob,null)
   await r.evaluate(()=>{window.silenceTest=true})
   await click(r,'दबाएँ और बोलें');await click(r,'बिना रिकॉर्डिंग बोलें')
