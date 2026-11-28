@@ -1,31 +1,43 @@
-# Hisaab Didi
+# Hisaab Didi · हिसाब दीदी
 
-Hisaab Didi is a mobile-first, voice-led prototype for Sunita and her employer to agree on pay terms, log work and advances, and approve a monthly settlement. The two roles share one browser for the demo. It uses React, Tailwind, Web Speech, MediaRecorder and localStorage.
+A Hindi-first voice ledger for a domestic worker and an employer. Try the [investor demo](https://asce-911.github.io/hisaab-didi/) in Chrome. The Hindi and Hinglish interfaces use the same account data. All sample exercises run in a separate local ledger.
 
-## Start with Docker
+## Run
 
 ```sh
 docker compose up --build
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The container serves the built app on port 3000. Startup needs no API keys, environment variables or `.env` file.
+Open [localhost on port 3000](http://localhost:3000). The React and Tailwind build includes its fonts and serves from Nginx. Startup requires no API keys or environment file.
 
-## Develop locally
+## A two-minute walkthrough
+
+1. Open **नमूना खाता** and say **इस महीने का हिसाब**. The balance comes from the agreed salary, confirmed leaves and confirmed advances.
+2. Say **ठीक है**, switch to **मैं मैडम हूँ**, then say **ठीक है** again. The employer can now demonstrate the simulated payment.
+3. Say **नहीं, ये गलत है** and give the date of an advance. Open the disputed entry, listen to its available recording, and choose **आपत्ति सुलझाएँ**. Both roles must agree to keep or void it.
+4. Use **डेमो चलाएँ** for scripted speech, including low-confidence and noisy input. **मेरा खाता खोलें** opens a separate book. Choose the employer role to propose pay and leave terms, then switch roles to confirm them.
+
+The calculation uses a 30-day salary basis. Confirmed leave above the allowance costs one thirtieth of the monthly pay per day. Workdays in the readout are the days credited under that convention. Pending and disputed items must be resolved before month-end approval. Extra work records a note.
+
+## Voice, storage and scope
+
+Speech recognition starts in hi-IN. Two failed attempts enable tap controls and the next recognition uses en-IN. Hindi speech synthesis runs at rate 0.9 when a compatible voice is available. Use HTTPS or localhost for microphone access. The browser may process speech through its own remote service.
+
+Each role chooses whether to keep recordings. Local recordings can be replayed and erased from the privacy controls. Existing accounts retain their localStorage key. A failed write leaves the previous account intact. Local data belongs to the browser profile and origin. Clearing site data removes it.
+
+The demo simulates both people on one device. Their role selections are self-asserted. Independent identities, cross-device delivery, account recovery, telephony, WhatsApp and payment processing would require additional services before using it as a shared payroll system.
+
+## Development and verification
+
+With Node 22 or later:
 
 ```sh
 npm ci
-npm run dev
 npm test
 npm run build
+npm run dev
 ```
 
-## Try the prototype
+Run `node browser-check.mjs` in a second terminal against the running app. On Linux, install the browser first with `npx playwright install --with-deps chromium`. On Windows the suite uses installed Chrome. An optional URL argument targets a different build.
 
-Use Chrome on localhost or HTTPS for live voice. Press the mic, grant permission and say “Aaj nahi aayi”, “Paanch sau advance diya” or “Is mahine ka hisaab”. Switch roles to hear and approve a pending entry. The transcript and recognition confidence are available in **Voice debug**. If voice is unavailable, use the quick-action buttons or **Demo mode**.
-
-- **Setup** — In Demo mode, choose **Madam banein**, **Tankhwa tay karein**, **Haan bolein**, **Didi banein**, and **Haan bolein**.
-- **Settlement** — Start with the three sample entries. Pick **Mahine ka hisaab** and **Theek hai bolein**, switch roles, then pick **Theek hai bolein** again. The payment button simulates UPI without moving money.
-- **Dispute** — After asking for the monthly hisaab, choose **Vivaad uthayein** and **12 tareekh bolein**. The other entries keep their statuses. Real mic entries can replay the original audio. Seed entries and scripted phrases have no audio recording.
-- **Noise fallback** — Choose **Shor wala demo** twice. Choose **Kam confidence** to test the repeat-back at 0.65.
-
-Ledger entries and available recordings are stored under this site's origin on the device. The browser may use its own remote speech recognition service, and speech synthesis depends on the voices available on the device. Demo mode processes the same intents without recording or sending audio. The browser prototype simulates both roles locally and has no phone, WhatsApp or payment integration.
+CI runs the ledger tests, launches Docker Compose, checks port 3000, and exercises the served site in Chromium before publishing the tested bundle. Browser coverage includes both languages, sample isolation, pay setup, approvals, objections, storage errors, accessibility scans, mobile widths, simulated recognition and recorder playback. Device-specific recognition accuracy requires testing with speakers on real phones.

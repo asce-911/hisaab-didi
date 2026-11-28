@@ -24,6 +24,9 @@ for (const [number, aliases] of [
   [80, 'eighty assi अस्सी'], [90, 'ninety nabbe नब्बे'],
 ]) aliases.split(' ').forEach((word) => words.set(word, number))
 
+const higherHindi = 'बत्तीस तैंतीस चौंतीस पैंतीस छत्तीस सैंतीस अड़तीस उनतालीस चालीस इकतालीस बयालीस तैंतालीस चवालीस पैंतालीस छियालीस सैंतालीस अड़तालीस उनचास पचास इक्यावन बावन तिरपन चौवन पचपन छप्पन सत्तावन अट्ठावन उनसठ साठ इकसठ बासठ तिरसठ चौंसठ पैंसठ छियासठ सड़सठ अड़सठ उनहत्तर सत्तर इकहत्तर बहत्तर तिहत्तर चौहत्तर पचहत्तर छिहत्तर सतहत्तर अठहत्तर उन्नासी अस्सी इक्यासी बयासी तिरासी चौरासी पचासी छियासी सत्तासी अट्ठासी नवासी नब्बे इक्यानवे बानवे तिरानवे चौरानवे पचानवे छियानवे सत्तानवे अट्ठानवे निन्यानवे'
+higherHindi.split(' ').forEach((word, index) => words.set(clean(word), index + 32))
+
 const scales = {
   hundred: 100, sau: 100, सौ: 100,
   thousand: 1000, hazaar: 1000, hazar: 1000, hajaar: 1000, हजार: 1000, हज़ार: 1000,
@@ -95,12 +98,19 @@ export function readDate(text, today = new Date(), required = false) {
   const slash = normalized.match(/\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}))?\b/)
   const dayPhrase = normalized.match(/(.+?)\s(?:tareekh|tarikh|date|तारीख|तारीख़|दिनांक)(?: |$)/)
   const value = numbers(dayPhrase?.[1] ?? normalized)
+  let explicitYear
+  let spokenDay = value[0]
+  if (month >= 0 && !iso && !slash) {
+    const position = tokens.findIndex((token) => months[month].test(token))
+    if (/^(?:19|20)\d{2}$/.test(tokens[position + 1] || '')) explicitYear = Number(tokens[position + 1])
+    spokenDay = numbers(tokens.slice(0, position).join(' ')).at(-1) ?? numbers(tokens[position + 1] || '')[0]
+  } else if (dayPhrase) spokenDay = value.at(-1)
   const day = iso ? Number(iso[3]) : slash ? Number(slash[1])
-    : (month >= 0 || dayPhrase || required) ? value[0] : undefined
+    : (month >= 0 || dayPhrase || required) ? spokenDay : undefined
   if (day !== undefined) {
     const targetMonth = iso ? Number(iso[2]) - 1 : slash ? Number(slash[2]) - 1
       : month >= 0 ? month : today.getMonth()
-    const year = Number(iso?.[1] ?? slash?.[3] ?? (month >= 0 ? value[1] : undefined) ?? today.getFullYear())
+    const year = Number(iso?.[1] ?? slash?.[3] ?? explicitYear ?? today.getFullYear())
     const candidate = new Date(year, targetMonth, day, 12)
     return candidate.getDate() === day && candidate.getMonth() === targetMonth ? dateKey(candidate) : null
   }
@@ -151,6 +161,9 @@ export function parse(text, { name = 'Sunita', today = new Date(), expecting } =
   if (/^(haan|han|ha|haa|हाँ|हां|हा|yes|yep|sahi|सही|ok|okay|theek|thik|ठीक)( (hai|है|ji|जी|bilkul|बिल्कुल|sahi|सही))*$/.test(line)) {
     return { type: 'yes' }
   }
+  if (/^(आपत्ति सुलझाएँ|आपत्ति सुलझाएं|विवाद सुलझाओ|aapatti suljhaayein|vivaad suljhao|resolve dispute)$/.test(line)) return { type: 'resolve' }
+  if (/^(सही मानें|सही माने|sahi maanein|keep)$/.test(line)) return { type: 'keep' }
+  if (/^(रद्द करें|रद्द करे|radd karein|void)$/.test(line)) return { type: 'void' }
   if (expecting === 'date') return { type: 'date', date: readDate(text, today, true) }
   if (expecting === 'setup') {
     const one = line.match(/^([\p{L}\p{M}]+)(?: (?:didi|दीदी))?$/u)
@@ -169,7 +182,19 @@ export function parse(text, { name = 'Sunita', today = new Date(), expecting } =
   if (matches(/^(hisab|hisaab|हिसाब|settlement|summary|balance|salary|सैलरी)$/)) return { type: 'month' }
   const advance = matches(/^(advance|adwans|edvans|advans|advaans|एडवांस|अडवांस|एडवान्स|peshgi|peshgee|पेशगी)$/)
   if (advance || expecting === 'amount') {
-    const amount = numbers(line)[0]
+    // Remove the spoken date before choosing an amount. Never silently round fractional or negative advances.
+    const numericDate = /\b\d{1,4}[/-]\d{1,2}(?:[/-]\d{1,4})?\b/g
+    const amountWords = line.replace(numericDate, ' ').split(' ')
+    for (let index = 0; index < amountWords.length; index += 1) {
+      if (months.some((pattern) => pattern.test(amountWords[index])) || /^(तारीख़?|tareekh|tarikh)$/.test(amountWords[index])) {
+        amountWords[index] = ''
+        if (index > 0 && numbers(amountWords[index - 1]).length) amountWords[index - 1] = ''
+        if (index + 1 < amountWords.length && /^(19|20)\d{2}$/.test(amountWords[index + 1])) amountWords[index + 1] = ''
+      }
+    }
+    const candidates = numbers(amountWords.join(' '))
+    const invalid = /(?:^|\s)[−-]\s*[₹\d०-९]|[\d०-९]\.[\d०-९]|\b(?:minus|negative)\b|माइनस/.test(text)
+    const amount = !invalid && candidates.length === 1 ? candidates[0] : undefined
     return { type: 'advance', amount, date: readDate(line, today), ambiguous: /(?:pachaas|pachas|पचास) (?:sau|सौ)/.test(line) }
   }
   const date = readDate(line, today)
@@ -177,7 +202,7 @@ export function parse(text, { name = 'Sunita', today = new Date(), expecting } =
     /(?:nahi|nahin|nhi|नहीं|नही|na|ना) (?:aayi|ayi|aai|aya|aaya|आई|आयी|आया|aaye|आए)|did not (?:come|work)/.test(line)) return { type: 'absence', date }
   if (matches(/^(extra|अतिरिक्त|एक्स्ट्रा|ज्यादा|ज़्यादा)$/)) return { type: 'extra', date }
   if (matches(/^(present|attendance|aayi|ayi|aai|aaya|आई|आयी|आया|aaye|आए)$/)
-    || /came to work|kaam kiya|काम किया/.test(line)) return { type: 'present', date }
+    || /came to work|kaam kiya|काम किया|हाज़िरी|हाजिरी/.test(line)) return { type: 'present', date }
   return { type: 'unknown' }
 }
 

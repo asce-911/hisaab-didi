@@ -1,4 +1,4 @@
-name: Verify app startup
+name: Verify and publish Hisaab Didi
 on: [push, pull_request]
 
 permissions:
@@ -23,7 +23,30 @@ jobs:
           script=$(grep -oE '/assets/index-[^"]+\.js' /tmp/hisaab.html)
           curl --fail --silent --show-error "http://localhost:3000$script" -o /tmp/hisaab.js
           grep -qF 'Hisaab Didi' /tmp/hisaab.js
+      - run: npx playwright install --with-deps chromium
+      - run: node browser-check.mjs
+      - name: Extract the tested static build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: docker compose cp app:/usr/share/nginx/html/. dist
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          path: dist
       - if: failure()
         run: docker compose logs
       - if: always()
         run: docker compose down
+
+  publish:
+    needs: compose
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.release.outputs.page_url }}
+    steps:
+      - id: release
+        uses: actions/deploy-pages@v4

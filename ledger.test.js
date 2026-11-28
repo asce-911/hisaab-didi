@@ -64,7 +64,7 @@ test('settlement needs both roles and a dated objection affects only the selecte
   assert.match(preview.reply, /28 din kaam, 2 chhutti, 500 advance/)
   const first = voice(preview.state, 'didi', preview.context, 'Theek hai')
   assert.equal(first.state.closing.approved.madam, undefined)
-  const second = voice(first.state, 'madam', nextPrompt(first.state, 'madam').context, 'Theek hai')
+  const second = voice(first.state, 'madam', nextPrompt(first.state, 'madam', today).context, 'Theek hai')
   assert.equal(second.state.closing.due, 3500)
   assert.ok(second.state.closing.approved.madam)
   const objection = voice(second.state, 'madam', null, 'Nahi ye galat hai')
@@ -72,4 +72,58 @@ test('settlement needs both roles and a dated objection affects only the selecte
   assert.equal(result.state.entries.filter((entry) => entry.status === 'disputed').length, 1)
   assert.equal(result.play.date, '2026-11-12')
   assert.equal(result.state.closing, null)
+})
+test('amounts and dates are extracted independently and unsafe amounts request clarification', () => {
+  for (const raw of ['12 नवंबर को 500 पेशगी दी', '500 पेशगी 12 नवंबर को दी', '12/11/2026 ko 500 advance diya']) {
+    const entry = parse(raw, { today })
+    assert.equal(entry.amount, 500)
+    assert.equal(entry.date, '2026-11-12')
+  }
+  for (const raw of ['-500 advance', '500.50 advance', '500 ya 5000 peshgi']) assert.equal(parse(raw).amount, undefined)
+  assert.equal(parse('पैंतीस सौ पेशगी दी').amount, 3500)
+  assert.equal(parse('12 नवंबर को 2000 रुपये पेशगी दी', { today }).date, '2026-11-12')
+})
+
+test('a disputed advance can only be voided with two roles and keeps its evidence', () => {
+  const d = voice(fresh(), 'didi', { kind:'disputeDate' }, '19 November')
+  const row = d.state.entries.find((entry) => entry.status === 'disputed')
+  assert.equal(settlement(d.state, '2026-11').unresolved, true)
+  const choice = voice(d.state, 'madam', null, 'आपत्ति सुलझाएँ')
+  const proposal = voice(d.state, 'madam', choice.context, 'रद्द करें')
+  assert.equal(nextPrompt(proposal.state, 'madam', today).context, null)
+  const review = nextPrompt(proposal.state, 'didi', today)
+  const result = voice(proposal.state, 'didi', review.context, 'हाँ')
+  const settled = result.state.entries.find((entry) => entry.id === row.id)
+  assert.equal(settled.status, 'voided')
+  assert.equal(settled.resolutionHistory.length, 1)
+  assert.equal(settlement(result.state,'2026-11').due, 4000)
+  assert.equal(settlement(result.state,'2026-11').unresolved, false)
+})
+
+test('two entries on the same date are disambiguated before disputing one', () => {
+  const state = fresh()
+  state.entries[1].date = state.entries[0].date
+  const choices = voice(state, 'didi', {kind:'disputeDate'}, state.entries[0].date)
+  assert.equal(choices.context.kind, 'chooseEntry')
+  const result = voice(state, 'didi', choices.context, 'दो')
+  assert.deepEqual(result.state.entries.map((r) => r.status), ['confirmed','disputed','confirmed'])
+})
+
+test('new accounts require confirmed pay and older approvals never close a new month', async () => {
+  const { emptyLedger } = await import('./src/ledger.js')
+  assert.equal(voice(emptyLedger(),'didi',null,'हिसाब').context, null)
+  const closed = { ...fresh(), closing:{month:'2026-10',due:3500,approved:{didi:{}}} }
+  assert.equal(nextPrompt(closed,'madam',today).context, null)
+  const datedEntries = seed(new Date(2026, 10, 1)).entries
+  assert.ok(datedEntries.every((row) => row.date <= '2026-11-01'))
+})
+
+test('both language catalogs provide every label and legacy data stays readable', async () => {
+  const { dictionaries } = await import('./src/i18n.js')
+  const { validLedger } = await import('./src/storage.js')
+  assert.deepEqual(Object.keys(dictionaries.hi).sort(), Object.keys(dictionaries.roman).sort())
+  assert.equal(validLedger(fresh()), true)
+  const invalid = fresh()
+  invalid.entries[0].date = '2026-02-31'
+  assert.equal(validLedger(invalid), false)
 })

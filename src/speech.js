@@ -60,7 +60,7 @@ export function useSpeech(onResult, onFailure) {
     return () => active.current?.cancel()
   }, [])
 
-  async function start(language) {
+  async function start(language, retainAudio) {
     if (!Recognition || active.current) return
     window.speechSynthesis?.cancel()
     const recognition = new Recognition()
@@ -74,7 +74,10 @@ export function useSpeech(onResult, onFailure) {
     let timer
     let done = false
     const session = {
-      cancel() { finish(null, 'cancel') },
+      cancel() {
+        if (done) { active.current = null; setPhase('idle') }
+        else finish(null, 'cancel')
+      },
     }
     active.current = session
 
@@ -97,11 +100,12 @@ export function useSpeech(onResult, onFailure) {
     }
 
     setPhase('opening')
-    const capture = recorder()
+    const capture = retainAudio ? recorder() : Promise.resolve(null)
     const wait = new Promise((resolve) => { timer = setTimeout(() => resolve(null), 7000) })
     mic = await Promise.race([capture, wait])
     clearTimeout(timer)
     if (done || !mic) capture.then((late) => late?.stop())
+    if (retainAudio && !mic && !done) return finish(null, 'audio-capture')
     if (done) return
 
     recognition.onstart = () => { setPhase('listening'); timeout(6000) }
