@@ -50,3 +50,13 @@ jobs:
     steps:
       - id: release
         uses: actions/deploy-pages@v4
+      - name: Verify the published page and its production bundle
+        env:
+          SITE_URL: ${{ steps.release.outputs.page_url }}
+        run: |
+          curl --fail --retry 8 --retry-all-errors --retry-delay 3 --connect-timeout 10 --max-time 25 --silent --show-error "$SITE_URL" -o /tmp/public.html
+          grep -F '<title>Hisaab Didi</title>' /tmp/public.html
+          script=$(grep -oE 'src="[^"]+\.js"' /tmp/public.html | cut -d'"' -f2)
+          script_url=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.urljoin(sys.argv[1], sys.argv[2]))' "$SITE_URL" "$script")
+          curl --fail --retry 5 --silent --show-error "$script_url" -o /tmp/public.js
+          grep -qF 'Hisaab Didi' /tmp/public.js
